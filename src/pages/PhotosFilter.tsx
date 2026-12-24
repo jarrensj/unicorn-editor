@@ -16,7 +16,7 @@ import {
 } from "@/utils/photosFilter/presets";
 import { drawFilteredImage, fitWithinMaxEdge } from "@/utils/photosFilter/applyFilter";
 import { createSamplePhotoDataUrl } from "@/utils/photosFilter/sampleImage";
-import { canvasToBlob } from "@/utils/image/processor/share";
+import { canvasToBlob, saveImage } from "@/utils/image/processor/share";
 import {
   IMAGE_FILE_ACCEPT,
   getImagePrepareErrorMessage,
@@ -43,6 +43,8 @@ const loadImage = (url: string): Promise<HTMLImageElement> =>
 const PhotosFilter = () => {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const previewCanvasRef = useRef<HTMLCanvasElement>(null);
+  const exportCacheRef = useRef<{ key: string; blob: Blob } | null>(null);
+  const exportPrepareIdRef = useRef(0);
   const [photo, setPhoto] = useState<LoadedPhoto | null>(null);
   const [isDragging, setIsDragging] = useState(false);
   const [presetId, setPresetId] = useState(DEFAULT_PHOTO_FILTER_PRESET.id);
@@ -53,6 +55,17 @@ const PhotosFilter = () => {
   const [processingLabel, setProcessingLabel] = useState("Loading photo...");
 
   const selectedPreset = useMemo(() => getPhotoFilterPreset(presetId), [presetId]);
+  const exportKey = photo ? `${photo.url}|${presetId}|${JSON.stringify(params)}` : "";
+
+  const renderExportBlob = useCallback(async (): Promise<Blob> => {
+    if (!photo) {
+      throw new Error("No photo loaded");
+    }
+
+    const size = fitWithinMaxEdge(photo.image.naturalWidth, photo.image.naturalHeight, EXPORT_MAX_EDGE);
+    const canvas = drawFilteredImage(photo.image, size.width, size.height, params);
+    return canvasToBlob(canvas);
+  }, [photo, params]);
 
   const applyPreset = (id: string) => {
     const preset = getPhotoFilterPreset(id);
@@ -131,28 +144,63 @@ const PhotosFilter = () => {
     renderPreview();
   }, [renderPreview]);
 
-  const handleDownload = async () => {
-    if (!photo) return;
-    setIsExporting(true);
-    try {
-      const size = fitWithinMaxEdge(photo.image.naturalWidth, photo.image.naturalHeight, EXPORT_MAX_EDGE);
-      const canvas = drawFilteredImage(photo.image, size.width, size.height, params);
-      const blob = await canvasToBlob(canvas);
-      const url = URL.createObjectURL(blob);
-      const link = document.createElement("a");
-      link.href = url;
-      link.download = `unicorn-photos-filter-${presetId}.png`;
-      document.body.appendChild(link);
-      link.click();
-      document.body.removeChild(link);
-      URL.revokeObjectURL(url);
-      toast.success("Filtered photo downloaded");
-    } catch (error) {
-      console.error("Error exporting filtered photo:", error);
-      toast.error("Failed to export the filtered photo.");
-    } finally {
-      setIsExporting(false);
+  useEffect(() => {
+    if (!photo || !exportKey) {
+      exportCacheRef.current = null;
+      return;
     }
+
+    const prepareId = ++exportPrepareIdRef.current;
+    const timer = window.setTimeout(() => {
+      void renderExportBlob()
+        .then((blob) => {
+          if (exportPrepareIdRef.current === prepareId) {
+            exportCacheRef.current = { key: exportKey, blob };
+          }
+        })
+        .catch((error) => {
+          if (exportPrepareIdRef.current === prepareId) {
+            exportCacheRef.current = null;
+          }
+          console.error("Error preparing filtered photo export:", error);
+        });
+    }, 200);
+
+    return () => {
+      window.clearTimeout(timer);
+    };
+  }, [photo, exportKey, renderExportBlob]);
+
+  const handleDownload = () => {
+    if (!photo) return;
+
+    const filename = `unicorn-photos-filter-${presetId}.png`;
+    const cached = exportCacheRef.current;
+    if (cached?.key === exportKey) {
+      void saveImage(cached.blob, filename, {
+        successMessage: "Filtered photo downloaded",
+      }).catch((error) => {
+        console.error("Error exporting filtered photo:", error);
+        toast.error("Failed to export the filtered photo.");
+      });
+      return;
+    }
+
+    setIsExporting(true);
+    void renderExportBlob()
+      .then(async (blob) => {
+        exportCacheRef.current = { key: exportKey, blob };
+        await saveImage(blob, filename, {
+          successMessage: "Filtered photo downloaded",
+        });
+      })
+      .catch((error) => {
+        console.error("Error exporting filtered photo:", error);
+        toast.error("Failed to export the filtered photo.");
+      })
+      .finally(() => {
+        setIsExporting(false);
+      });
   };
 
   return (

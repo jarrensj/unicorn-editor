@@ -14,6 +14,7 @@ import {
   isHeicLikeFile,
   prepareImageFile,
 } from "@/utils/image/prepareImageFile"
+import { canvasToBlob, saveImage } from "@/utils/image/processor/share"
 
 export default function QRCodeGenerator() {
   const [value, setValue] = useState("https://unicorneditor.com")
@@ -51,6 +52,17 @@ export default function QRCodeGenerator() {
 
   const removeLogo = () => {
     setLogo(null)
+  }
+
+  const saveQrPng = async (canvas: HTMLCanvasElement) => {
+    const filename = useTransparent ? "qr-code-transparent.png" : "qr-code.png"
+    try {
+      const blob = await canvasToBlob(canvas)
+      await saveImage(blob, filename, { successMessage: "QR code downloaded" })
+    } catch (error) {
+      console.error("Error downloading QR code:", error)
+      toast.error("Failed to download QR code")
+    }
   }
 
   const downloadQRCode = (format: "png" | "svg" = "png") => {
@@ -96,19 +108,11 @@ export default function QRCodeGenerator() {
           ctx.fillStyle = "white"
           ctx.fillRect(logoX - 2, logoY - 2, logoSize + 4, logoSize + 4)
           ctx.drawImage(logoImg, logoX, logoY, logoSize, logoSize)
-          const link = document.createElement("a")
-          const filename = useTransparent ? "qr-code-transparent.png" : "qr-code.png"
-          link.href = canvas.toDataURL("image/png")
-          link.download = filename
-          link.click()
+          void saveQrPng(canvas)
         }
         logoImg.src = logo
       } else {
-        const link = document.createElement("a")
-        const filename = useTransparent ? "qr-code-transparent.png" : "qr-code.png"
-        link.href = canvas.toDataURL("image/png")
-        link.download = filename
-        link.click()
+        void saveQrPng(canvas)
       }
     }
 
