@@ -216,8 +216,11 @@ export const savedPresetNameErrorMessage = (error: SavedPresetNameError): string
 export const suggestSavedPresetName = (
   baseName: string,
   savedPresets: SavedPhotoFilterPreset[],
+  fromSavedPreset = false,
 ): string => {
-  const root = normalizeSavedPresetName(`${baseName} custom`) || "Custom preset";
+  const normalizedBase = normalizeSavedPresetName(baseName);
+  const suffix = fromSavedPreset ? " copy" : " custom";
+  const root = normalizeSavedPresetName(`${normalizedBase}${suffix}`) || "Custom preset";
   const taken = (candidate: string) =>
     PHOTO_FILTER_PRESETS.some((preset) => namesMatch(preset.name, candidate)) ||
     savedPresets.some((preset) => namesMatch(preset.name, candidate));
