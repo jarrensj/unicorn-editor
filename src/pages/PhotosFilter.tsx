@@ -43,6 +43,7 @@ const loadImage = (url: string): Promise<HTMLImageElement> =>
 const PhotosFilter = () => {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const previewCanvasRef = useRef<HTMLCanvasElement>(null);
+  const stickyPreviewRef = useRef<HTMLDivElement>(null);
   const [photo, setPhoto] = useState<LoadedPhoto | null>(null);
   const [isDragging, setIsDragging] = useState(false);
   const [presetId, setPresetId] = useState(DEFAULT_PHOTO_FILTER_PRESET.id);
@@ -131,6 +132,34 @@ const PhotosFilter = () => {
     renderPreview();
   }, [renderPreview]);
 
+  useEffect(() => {
+    const preview = stickyPreviewRef.current;
+    if (!photo || !preview) {
+      document.documentElement.style.scrollPaddingTop = "";
+      document.documentElement.style.setProperty("--filter-sticky-offset", "0px");
+      return;
+    }
+
+    const updateScrollPadding = () => {
+      const isMobileEditor = window.innerWidth < 1024;
+      const offset = isMobileEditor ? `${preview.offsetHeight}px` : "";
+      document.documentElement.style.scrollPaddingTop = offset;
+      document.documentElement.style.setProperty("--filter-sticky-offset", offset || "0px");
+    };
+
+    updateScrollPadding();
+    const observer = new ResizeObserver(updateScrollPadding);
+    observer.observe(preview);
+    window.addEventListener("resize", updateScrollPadding);
+
+    return () => {
+      observer.disconnect();
+      window.removeEventListener("resize", updateScrollPadding);
+      document.documentElement.style.scrollPaddingTop = "";
+      document.documentElement.style.setProperty("--filter-sticky-offset", "0px");
+    };
+  }, [photo]);
+
   const handleDownload = async () => {
     if (!photo) return;
     setIsExporting(true);
@@ -157,29 +186,49 @@ const PhotosFilter = () => {
 
   return (
     <div className="min-h-screen bg-gradient-to-br from-background to-secondary/20">
-      <div className="max-w-6xl mx-auto p-6">
-        <div className="flex items-center justify-between gap-4 mb-8">
+      <div
+        className={
+          photo
+            ? "max-w-6xl mx-auto px-4 py-4 lg:p-6 max-lg:contents"
+            : "max-w-6xl mx-auto p-6"
+        }
+      >
+        <div className={`flex items-center justify-between gap-4 ${photo ? "mb-3 lg:mb-8 max-lg:px-4 max-lg:pt-4" : "mb-8"}`}>
           <Link to="/" className="text-sm text-muted-foreground hover:text-unicorn-purple transition-colors">
             ← Unicorn Editor
           </Link>
         </div>
 
-        <div className="text-center mb-8">
+        <div className={`text-center ${photo ? "mb-4 lg:mb-8 max-lg:hidden" : "mb-8"}`}>
           <h1 className="text-4xl font-bold unicorn-text-gradient mb-2">Photos Filter</h1>
           <p className="text-muted-foreground">
             Upload a photo and apply a dark, moody preset. Tweak the look, then download the baked-in result.
           </p>
         </div>
 
-        <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_340px] gap-8">
-          <Card>
-            <CardHeader>
+        <div
+          className={
+            photo
+              ? "flex flex-col gap-6 lg:grid lg:grid-cols-[minmax(0,1fr)_340px] lg:gap-8 max-lg:contents"
+              : "grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_340px] gap-8"
+          }
+        >
+          <div
+            ref={stickyPreviewRef}
+            className={
+              photo
+                ? "max-lg:sticky max-lg:top-0 max-lg:z-30 max-lg:border-b max-lg:bg-background/95 max-lg:px-4 max-lg:pb-3 max-lg:pt-[max(0.5rem,env(safe-area-inset-top))] max-lg:shadow-sm max-lg:backdrop-blur-md lg:contents"
+                : "contents"
+            }
+          >
+          <Card className={photo ? "max-lg:border-0 max-lg:bg-transparent max-lg:shadow-none" : undefined}>
+            <CardHeader className={photo ? "max-lg:hidden" : undefined}>
               <CardTitle>Preview</CardTitle>
               <CardDescription>
                 {photo ? "Compare the original with the filtered photo." : "Drop a photo here to get started."}
               </CardDescription>
             </CardHeader>
-            <CardContent>
+            <CardContent className={photo ? "max-lg:p-0" : undefined}>
               {!photo ? (
                 <div
                   className={`border-2 border-dashed rounded-lg p-10 min-h-[420px] flex flex-col items-center justify-center cursor-pointer transition-colors ${
@@ -260,9 +309,9 @@ const PhotosFilter = () => {
                   </div>
                 </div>
               ) : (
-                <div className="space-y-4">
+                <div className="space-y-4 max-lg:space-y-2">
                   <div
-                    className={`relative rounded-lg overflow-hidden bg-black/90 flex items-center justify-center min-h-[420px] ${
+                    className={`relative rounded-lg overflow-hidden bg-black/90 flex items-center justify-center min-h-[420px] max-lg:min-h-[160px] max-lg:max-h-[clamp(200px,38dvh,300px)] ${
                       isDragging ? "ring-2 ring-unicorn-purple" : ""
                     }`}
                     onDragOver={(event) => {
@@ -281,7 +330,10 @@ const PhotosFilter = () => {
                       }
                     }}
                   >
-                    <canvas ref={previewCanvasRef} className="max-w-full max-h-[70vh] h-auto" />
+                    <canvas
+                      ref={previewCanvasRef}
+                      className="max-w-full max-h-[70vh] h-auto max-lg:max-h-[clamp(200px,38dvh,300px)] max-lg:w-auto max-lg:object-contain"
+                    />
                     {isProcessing && (
                       <div className="absolute inset-0 bg-black/60 flex flex-col items-center justify-center text-white">
                         <Loader2 className="h-10 w-10 mb-3 animate-spin" />
@@ -290,15 +342,17 @@ const PhotosFilter = () => {
                     )}
                   </div>
                   <div className="flex flex-wrap items-center justify-between gap-3">
-                    <div className="flex items-center gap-2">
+                    <div className="flex items-center gap-2 max-lg:min-h-11">
                       <Switch
                         id="before-after"
                         checked={showOriginal}
                         onCheckedChange={setShowOriginal}
                       />
-                      <Label htmlFor="before-after">Show original</Label>
+                      <Label htmlFor="before-after" className="cursor-pointer">
+                        Show original
+                      </Label>
                     </div>
-                    <div className="flex flex-wrap gap-2">
+                    <div className="hidden flex-wrap gap-2 lg:flex">
                       <Button
                         variant="outline"
                         disabled={isProcessing}
@@ -309,31 +363,52 @@ const PhotosFilter = () => {
                       <Button variant="outline" disabled={isProcessing} onClick={() => void handleSample()}>
                         Try a sample
                       </Button>
-                      <input
-                        ref={fileInputRef}
-                        type="file"
-                        accept={IMAGE_FILE_ACCEPT}
-                        className="hidden"
-                        onChange={(event) => {
-                          if (event.target.files?.[0]) {
-                            void processFile(event.target.files[0]);
-                          }
-                        }}
-                      />
                     </div>
+                    <input
+                      ref={fileInputRef}
+                      type="file"
+                      accept={IMAGE_FILE_ACCEPT}
+                      className="hidden"
+                      onChange={(event) => {
+                        if (event.target.files?.[0]) {
+                          void processFile(event.target.files[0]);
+                        }
+                      }}
+                    />
                   </div>
                 </div>
               )}
             </CardContent>
           </Card>
+          </div>
 
-          <div className="space-y-6">
-            <Card>
-              <CardHeader>
+          <div className={`space-y-6 max-lg:pb-6 ${photo ? "max-lg:px-4 max-lg:pt-4" : ""}`}>
+            {photo && (
+              <div className="flex flex-wrap gap-2 lg:hidden">
+                <Button
+                  variant="outline"
+                  className="flex-1"
+                  disabled={isProcessing}
+                  onClick={() => fileInputRef.current?.click()}
+                >
+                  Replace photo
+                </Button>
+                <Button
+                  variant="outline"
+                  className="flex-1"
+                  disabled={isProcessing}
+                  onClick={() => void handleSample()}
+                >
+                  Try a sample
+                </Button>
+              </div>
+            )}
+            <Card className="max-lg:scroll-mt-[var(--filter-sticky-offset)]">
+              <CardHeader className="max-lg:p-4 max-lg:pb-3">
                 <CardTitle>Dark presets</CardTitle>
                 <CardDescription>Moody is the default. Pick another dark look anytime.</CardDescription>
               </CardHeader>
-              <CardContent className="space-y-2">
+              <CardContent className="space-y-2 max-lg:p-4 max-lg:pt-0">
                 {PHOTO_FILTER_PRESETS.map((preset) => (
                   <button
                     key={preset.id}
@@ -352,15 +427,16 @@ const PhotosFilter = () => {
               </CardContent>
             </Card>
 
-            <Card>
-              <CardHeader>
+            <Card className="max-lg:scroll-mt-[var(--filter-sticky-offset)]">
+              <CardHeader className="max-lg:p-4 max-lg:pb-3">
                 <CardTitle>Adjust</CardTitle>
                 <CardDescription>Fine-tune the selected preset.</CardDescription>
               </CardHeader>
-              <CardContent className="space-y-5">
-                <div className="space-y-2">
+              <CardContent className="space-y-5 max-lg:p-4 max-lg:pt-0">
+                <div className="space-y-2 max-lg:scroll-mt-[var(--filter-sticky-offset)]">
                   <Label>Intensity: {Math.round(params.intensity * 100)}%</Label>
                   <Slider
+                    className="max-lg:py-2"
                     min={0}
                     max={100}
                     step={1}
@@ -368,9 +444,10 @@ const PhotosFilter = () => {
                     onValueChange={([value]) => updateParam("intensity", value / 100)}
                   />
                 </div>
-                <div className="space-y-2">
+                <div className="space-y-2 max-lg:scroll-mt-[var(--filter-sticky-offset)]">
                   <Label>Brightness: {Math.round(params.brightness * 100)}%</Label>
                   <Slider
+                    className="max-lg:py-2"
                     min={30}
                     max={100}
                     step={1}
@@ -378,9 +455,10 @@ const PhotosFilter = () => {
                     onValueChange={([value]) => updateParam("brightness", value / 100)}
                   />
                 </div>
-                <div className="space-y-2">
+                <div className="space-y-2 max-lg:scroll-mt-[var(--filter-sticky-offset)]">
                   <Label>Contrast: {Math.round(params.contrast * 100)}%</Label>
                   <Slider
+                    className="max-lg:py-2"
                     min={40}
                     max={120}
                     step={1}
@@ -388,9 +466,10 @@ const PhotosFilter = () => {
                     onValueChange={([value]) => updateParam("contrast", value / 100)}
                   />
                 </div>
-                <div className="space-y-2">
+                <div className="space-y-2 max-lg:scroll-mt-[var(--filter-sticky-offset)]">
                   <Label>Warm vignette: {Math.round(params.vignette * 100)}%</Label>
                   <Slider
+                    className="max-lg:py-2"
                     min={0}
                     max={100}
                     step={1}
@@ -412,6 +491,13 @@ const PhotosFilter = () => {
                 </Button>
               </CardContent>
             </Card>
+            {photo && (
+              <div
+                className="lg:hidden"
+                style={{ height: "var(--filter-sticky-offset)" }}
+                aria-hidden="true"
+              />
+            )}
           </div>
         </div>
       </div>
