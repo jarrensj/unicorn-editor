@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
-import { Download, Image as ImageIcon, RotateCcw, Upload } from "lucide-react";
+import { Download, Image as ImageIcon, Loader2, RotateCcw, Upload } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -17,6 +17,12 @@ import {
 import { drawFilteredImage, fitWithinMaxEdge } from "@/utils/photosFilter/applyFilter";
 import { createSamplePhotoDataUrl } from "@/utils/photosFilter/sampleImage";
 import { canvasToBlob } from "@/utils/image/processor/share";
+import {
+  IMAGE_FILE_ACCEPT,
+  getImagePrepareErrorMessage,
+  isHeicLikeFile,
+  prepareImageFile,
+} from "@/utils/image/prepareImageFile";
 
 const PREVIEW_MAX_EDGE = 1400;
 const EXPORT_MAX_EDGE = 4096;
@@ -43,6 +49,8 @@ const PhotosFilter = () => {
   const [params, setParams] = useState<PhotoFilterParams>({ ...DEFAULT_PHOTO_FILTER_PRESET.params });
   const [showOriginal, setShowOriginal] = useState(false);
   const [isExporting, setIsExporting] = useState(false);
+  const [isProcessing, setIsProcessing] = useState(false);
+  const [processingLabel, setProcessingLabel] = useState("Loading photo...");
 
   const selectedPreset = useMemo(() => getPhotoFilterPreset(presetId), [presetId]);
 
@@ -67,23 +75,28 @@ const PhotosFilter = () => {
     setShowOriginal(false);
   };
 
-  const processFile = (file: File) => {
-    if (!file.type.match("image.*")) {
-      toast.error("Please select an image file!");
-      return;
+  const resetFileInput = () => {
+    if (fileInputRef.current) {
+      fileInputRef.current.value = "";
     }
+  };
 
-    const reader = new FileReader();
-    reader.onload = async (event) => {
-      if (typeof event.target?.result !== "string") return;
-      try {
-        await setLoadedPhoto(event.target.result);
-      } catch (error) {
-        console.error("Error loading photo:", error);
-        toast.error("Could not load that photo.");
+  const processFile = async (file: File) => {
+    setIsProcessing(true);
+    setProcessingLabel(isHeicLikeFile(file) ? "Converting HEIC photo..." : "Loading photo...");
+    try {
+      const prepared = await prepareImageFile(file);
+      if (prepared.convertedFromHeic) {
+        setProcessingLabel("Converting HEIC photo...");
       }
-    };
-    reader.readAsDataURL(file);
+      await setLoadedPhoto(prepared.dataUrl);
+    } catch (error) {
+      console.error("Error loading photo:", error);
+      toast.error(getImagePrepareErrorMessage(error, "Could not load that photo."));
+    } finally {
+      setIsProcessing(false);
+      resetFileInput();
+    }
   };
 
   const handleSample = async () => {
@@ -171,7 +184,7 @@ const PhotosFilter = () => {
                 <div
                   className={`border-2 border-dashed rounded-lg p-10 min-h-[420px] flex flex-col items-center justify-center cursor-pointer transition-colors ${
                     isDragging ? "border-unicorn-purple bg-unicorn-purple/10" : "border-gray-300 hover:border-unicorn-purple/50"
-                  }`}
+                  } ${isProcessing ? "pointer-events-none opacity-80" : ""}`}
                   onDragOver={(event) => {
                     event.preventDefault();
                     setIsDragging(true);
@@ -183,37 +196,50 @@ const PhotosFilter = () => {
                   onDrop={(event) => {
                     event.preventDefault();
                     setIsDragging(false);
-                    if (event.dataTransfer.files[0]) {
-                      processFile(event.dataTransfer.files[0]);
+                    if (!isProcessing && event.dataTransfer.files[0]) {
+                      void processFile(event.dataTransfer.files[0]);
                     }
                   }}
-                  onClick={() => fileInputRef.current?.click()}
+                  onClick={() => {
+                    if (!isProcessing) {
+                      fileInputRef.current?.click();
+                    }
+                  }}
                 >
                   <input
                     ref={fileInputRef}
                     type="file"
-                    accept="image/*"
+                    accept={IMAGE_FILE_ACCEPT}
                     className="hidden"
                     onChange={(event) => {
                       if (event.target.files?.[0]) {
-                        processFile(event.target.files[0]);
+                        void processFile(event.target.files[0]);
                       }
                     }}
                   />
-                  {isDragging ? (
+                  {isProcessing ? (
+                    <Loader2 className="h-16 w-16 text-unicorn-purple mb-3 animate-spin" />
+                  ) : isDragging ? (
                     <Upload className="h-16 w-16 text-unicorn-purple mb-3 animate-bounce" />
                   ) : (
                     <ImageIcon className="h-16 w-16 text-gray-400 mb-3" />
                   )}
                   <h3 className="text-xl font-medium mb-2">
-                    {isDragging ? "Drop it like it's hot!" : "Upload a photo"}
+                    {isProcessing
+                      ? processingLabel
+                      : isDragging
+                        ? "Drop it like it's hot!"
+                        : "Upload a photo"}
                   </h3>
                   <p className="text-gray-500 mb-4 text-center">
-                    Drag and drop, or click to browse. JPG, PNG, GIF, and WebP are supported.
+                    {isProcessing
+                      ? "Hang tight while the photo is prepared for preview and export."
+                      : "Drag and drop, or click to browse. JPG, PNG, GIF, WebP, HEIC, and HEIF are supported."}
                   </p>
                   <div className="flex flex-wrap gap-2 justify-center">
                     <Button
                       className="unicorn-button sparkle-cursor px-6"
+                      disabled={isProcessing}
                       onClick={(event) => {
                         event.stopPropagation();
                         fileInputRef.current?.click();
@@ -223,6 +249,7 @@ const PhotosFilter = () => {
                     </Button>
                     <Button
                       variant="outline"
+                      disabled={isProcessing}
                       onClick={(event) => {
                         event.stopPropagation();
                         void handleSample();
@@ -235,7 +262,7 @@ const PhotosFilter = () => {
               ) : (
                 <div className="space-y-4">
                   <div
-                    className={`rounded-lg overflow-hidden bg-black/90 flex items-center justify-center min-h-[420px] ${
+                    className={`relative rounded-lg overflow-hidden bg-black/90 flex items-center justify-center min-h-[420px] ${
                       isDragging ? "ring-2 ring-unicorn-purple" : ""
                     }`}
                     onDragOver={(event) => {
@@ -249,12 +276,18 @@ const PhotosFilter = () => {
                     onDrop={(event) => {
                       event.preventDefault();
                       setIsDragging(false);
-                      if (event.dataTransfer.files[0]) {
-                        processFile(event.dataTransfer.files[0]);
+                      if (!isProcessing && event.dataTransfer.files[0]) {
+                        void processFile(event.dataTransfer.files[0]);
                       }
                     }}
                   >
                     <canvas ref={previewCanvasRef} className="max-w-full max-h-[70vh] h-auto" />
+                    {isProcessing && (
+                      <div className="absolute inset-0 bg-black/60 flex flex-col items-center justify-center text-white">
+                        <Loader2 className="h-10 w-10 mb-3 animate-spin" />
+                        <p className="text-sm">{processingLabel}</p>
+                      </div>
+                    )}
                   </div>
                   <div className="flex flex-wrap items-center justify-between gap-3">
                     <div className="flex items-center gap-2">
@@ -266,20 +299,24 @@ const PhotosFilter = () => {
                       <Label htmlFor="before-after">Show original</Label>
                     </div>
                     <div className="flex flex-wrap gap-2">
-                      <Button variant="outline" onClick={() => fileInputRef.current?.click()}>
+                      <Button
+                        variant="outline"
+                        disabled={isProcessing}
+                        onClick={() => fileInputRef.current?.click()}
+                      >
                         Replace photo
                       </Button>
-                      <Button variant="outline" onClick={() => void handleSample()}>
+                      <Button variant="outline" disabled={isProcessing} onClick={() => void handleSample()}>
                         Try a sample
                       </Button>
                       <input
                         ref={fileInputRef}
                         type="file"
-                        accept="image/*"
+                        accept={IMAGE_FILE_ACCEPT}
                         className="hidden"
                         onChange={(event) => {
                           if (event.target.files?.[0]) {
-                            processFile(event.target.files[0]);
+                            void processFile(event.target.files[0]);
                           }
                         }}
                       />
@@ -368,7 +405,7 @@ const PhotosFilter = () => {
                 <Button
                   className="unicorn-button sparkle-cursor w-full"
                   onClick={() => void handleDownload()}
-                  disabled={!photo || isExporting}
+                  disabled={!photo || isExporting || isProcessing}
                 >
                   <Download className="h-4 w-4" />
                   {isExporting ? "Exporting..." : "Download filtered photo"}
