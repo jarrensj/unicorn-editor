@@ -20,7 +20,7 @@ const App = () => (
         <Routes>
           <Route path="/" element={<Index />} />
           <Route path="/qr-code-generator" element={<QRCodeGenerator />} />
-          <Route path="/photos-filter" element={<PhotosFilter />} />
+          <Route path="/filter" element={<PhotosFilter />} />
           <Route path="*" element={<NotFound />} />
         </Routes>
       </BrowserRouter>

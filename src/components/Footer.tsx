@@ -21,7 +21,7 @@ const Footer = () => {
           
           <div className="flex flex-wrap gap-x-8 gap-y-4 justify-center mb-8">
             <Link
-              to="/photos-filter"
+              to="/filter"
               className="text-gray-600 hover:text-unicorn-purple transition-colors"
             >
               Photos Filter
