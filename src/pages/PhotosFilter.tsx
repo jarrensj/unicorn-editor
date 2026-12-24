@@ -129,7 +129,9 @@ const PhotosFilter = () => {
   };
 
   const openSaveDialog = () => {
-    setSaveName(suggestSavedPresetName(selectedPreset.name, savedPresets));
+    setSaveName(
+      suggestSavedPresetName(selectedPreset.name, savedPresets, selectedSavedPreset !== null),
+    );
     setSaveNameError(null);
     setSaveDialogOpen(true);
   };
