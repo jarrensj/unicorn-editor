@@ -7,6 +7,7 @@ import { BrowserRouter, Routes, Route } from "react-router-dom";
 import Index from "./pages/Index";
 import NotFound from "./pages/NotFound";
 import QRCodeGenerator from "./pages/QRCodeGenerator";
+import PhotosFilter from "./pages/PhotosFilter";
 
 const queryClient = new QueryClient();
 
@@ -19,6 +20,7 @@ const App = () => (
         <Routes>
           <Route path="/" element={<Index />} />
           <Route path="/qr-code-generator" element={<QRCodeGenerator />} />
+          <Route path="/photos-filter" element={<PhotosFilter />} />
           <Route path="*" element={<NotFound />} />
         </Routes>
       </BrowserRouter>
