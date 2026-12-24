@@ -134,5 +134,47 @@ export const PHOTO_FILTER_PRESETS: PhotoFilterPreset[] = [
 
 export const DEFAULT_PHOTO_FILTER_PRESET = PHOTO_FILTER_PRESETS[0];
 
+export const clonePhotoFilterParams = (params: PhotoFilterParams): PhotoFilterParams => ({
+  ...params,
+  scrimRgb: [...params.scrimRgb],
+  vignetteRgb: [...params.vignetteRgb],
+});
+
+const PHOTO_FILTER_PARAM_KEYS: Array<keyof PhotoFilterParams> = [
+  "intensity",
+  "brightness",
+  "contrast",
+  "warmth",
+  "cool",
+  "saturation",
+  "scrim",
+  "vignette",
+  "highlight",
+  "lift",
+  "knee",
+  "mid",
+  "vignetteStart",
+  "vignettePower",
+  "grain",
+];
+
+export const photoFilterParamsEqual = (a: PhotoFilterParams, b: PhotoFilterParams): boolean => {
+  if (PHOTO_FILTER_PARAM_KEYS.some((key) => a[key] !== b[key])) {
+    return false;
+  }
+
+  return (
+    a.scrimRgb[0] === b.scrimRgb[0] &&
+    a.scrimRgb[1] === b.scrimRgb[1] &&
+    a.scrimRgb[2] === b.scrimRgb[2] &&
+    a.vignetteRgb[0] === b.vignetteRgb[0] &&
+    a.vignetteRgb[1] === b.vignetteRgb[1] &&
+    a.vignetteRgb[2] === b.vignetteRgb[2]
+  );
+};
+
+export const isBuiltInPhotoFilterPresetId = (id: string): boolean =>
+  PHOTO_FILTER_PRESETS.some((preset) => preset.id === id);
+
 export const getPhotoFilterPreset = (id: string): PhotoFilterPreset =>
   PHOTO_FILTER_PRESETS.find((preset) => preset.id === id) ?? DEFAULT_PHOTO_FILTER_PRESET;

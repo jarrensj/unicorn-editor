@@ -1,19 +1,41 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
-import { Download, Image as ImageIcon, Loader2, RotateCcw, Upload } from "lucide-react";
+import { BookmarkPlus, Download, Image as ImageIcon, Loader2, RotateCcw, Save, Upload } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Label } from "@/components/ui/label";
 import { Slider } from "@/components/ui/slider";
 import { Switch } from "@/components/ui/switch";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import Footer from "@/components/Footer";
+import SaveFilterPresetDialog from "@/components/photos-filter/SaveFilterPresetDialog";
+import SavedFilterPresetsCard from "@/components/photos-filter/SavedFilterPresetsCard";
+import { useSavedFilterPresets } from "@/hooks/useSavedFilterPresets";
 import {
   DEFAULT_PHOTO_FILTER_PRESET,
   PHOTO_FILTER_PRESETS,
+  clonePhotoFilterParams,
   getPhotoFilterPreset,
+  isBuiltInPhotoFilterPresetId,
+  photoFilterParamsEqual,
   type PhotoFilterParams,
+  type PhotoFilterPreset,
 } from "@/utils/photosFilter/presets";
+import {
+  savedPresetNameErrorMessage,
+  suggestSavedPresetName,
+  type SavedPhotoFilterPreset,
+} from "@/utils/photosFilter/savedPresets";
 import { drawFilteredImage, fitWithinMaxEdge } from "@/utils/photosFilter/applyFilter";
 import { createSamplePhotoDataUrl } from "@/utils/photosFilter/sampleImage";
 import { canvasToBlob } from "@/utils/image/processor/share";
@@ -40,24 +62,48 @@ const loadImage = (url: string): Promise<HTMLImageElement> =>
     image.src = url;
   });
 
+const toSelectablePreset = (
+  id: string,
+  savedPresets: SavedPhotoFilterPreset[],
+): PhotoFilterPreset => {
+  const saved = savedPresets.find((preset) => preset.id === id);
+  if (saved) {
+    return saved;
+  }
+  return getPhotoFilterPreset(id);
+};
+
 const PhotosFilter = () => {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const previewCanvasRef = useRef<HTMLCanvasElement>(null);
+  const { savedPresets, savePreset, updatePreset, deletePreset } = useSavedFilterPresets();
   const [photo, setPhoto] = useState<LoadedPhoto | null>(null);
   const [isDragging, setIsDragging] = useState(false);
   const [presetId, setPresetId] = useState(DEFAULT_PHOTO_FILTER_PRESET.id);
-  const [params, setParams] = useState<PhotoFilterParams>({ ...DEFAULT_PHOTO_FILTER_PRESET.params });
+  const [params, setParams] = useState<PhotoFilterParams>(
+    clonePhotoFilterParams(DEFAULT_PHOTO_FILTER_PRESET.params),
+  );
   const [showOriginal, setShowOriginal] = useState(false);
   const [isExporting, setIsExporting] = useState(false);
   const [isProcessing, setIsProcessing] = useState(false);
   const [processingLabel, setProcessingLabel] = useState("Loading photo...");
+  const [saveDialogOpen, setSaveDialogOpen] = useState(false);
+  const [saveName, setSaveName] = useState("");
+  const [saveNameError, setSaveNameError] = useState<string | null>(null);
+  const [presetPendingDelete, setPresetPendingDelete] = useState<SavedPhotoFilterPreset | null>(null);
+  const presetPendingDeleteRef = useRef<SavedPhotoFilterPreset | null>(null);
 
-  const selectedPreset = useMemo(() => getPhotoFilterPreset(presetId), [presetId]);
+  const selectedPreset = useMemo(
+    () => toSelectablePreset(presetId, savedPresets),
+    [presetId, savedPresets],
+  );
+  const selectedSavedPreset = savedPresets.find((preset) => preset.id === presetId) ?? null;
+  const hasUnsavedAdjustments = !photoFilterParamsEqual(params, selectedPreset.params);
 
   const applyPreset = (id: string) => {
-    const preset = getPhotoFilterPreset(id);
+    const preset = toSelectablePreset(id, savedPresets);
     setPresetId(preset.id);
-    setParams({ ...preset.params });
+    setParams(clonePhotoFilterParams(preset.params));
     setShowOriginal(false);
   };
 
@@ -66,7 +112,83 @@ const PhotosFilter = () => {
   };
 
   const resetAdjustments = () => {
-    setParams({ ...selectedPreset.params });
+    setParams(clonePhotoFilterParams(selectedPreset.params));
+  };
+
+  const openSaveDialog = () => {
+    setSaveName(suggestSavedPresetName(selectedPreset.name, savedPresets));
+    setSaveNameError(null);
+    setSaveDialogOpen(true);
+  };
+
+  const handleSavePreset = () => {
+    const sourcePresetId = selectedSavedPreset?.sourcePresetId
+      ?? (isBuiltInPhotoFilterPresetId(presetId) ? presetId : DEFAULT_PHOTO_FILTER_PRESET.id);
+    const result = savePreset(saveName, params, sourcePresetId);
+    if (!result.ok) {
+      if (result.error === "limit") {
+        setSaveNameError("You already have the maximum number of saved presets.");
+        return;
+      }
+      if (result.error === "storage") {
+        toast.error("Could not save that preset on this device.");
+        return;
+      }
+      if (result.error === "missing") {
+        toast.error("Could not save that preset.");
+        return;
+      }
+      setSaveNameError(savedPresetNameErrorMessage(result.error));
+      return;
+    }
+
+    setPresetId(result.preset.id);
+    setSaveDialogOpen(false);
+    toast.success(`Saved “${result.preset.name}”`);
+  };
+
+  const handleUpdateSavedPreset = () => {
+    if (!selectedSavedPreset) {
+      return;
+    }
+    const result = updatePreset(selectedSavedPreset.id, params);
+    if (!result.ok) {
+      toast.error("Could not update that saved preset.");
+      return;
+    }
+    toast.success(`Updated “${result.preset.name}”`);
+  };
+
+  const requestDeleteSavedPreset = (preset: SavedPhotoFilterPreset) => {
+    presetPendingDeleteRef.current = preset;
+    setPresetPendingDelete(preset);
+  };
+
+  const handleDeleteSavedPreset = () => {
+    const pending = presetPendingDeleteRef.current;
+    if (!pending) {
+      return;
+    }
+
+    const deletedId = pending.id;
+    const fallbackId = isBuiltInPhotoFilterPresetId(pending.sourcePresetId)
+      ? pending.sourcePresetId
+      : DEFAULT_PHOTO_FILTER_PRESET.id;
+    const next = deletePreset(deletedId);
+    if (!next) {
+      toast.error("Could not delete that saved preset.");
+      return;
+    }
+
+    if (presetId === deletedId) {
+      const fallback = getPhotoFilterPreset(fallbackId);
+      setPresetId(fallback.id);
+      setParams(clonePhotoFilterParams(fallback.params));
+    }
+
+    toast.success(`Deleted “${pending.name}”`);
+    presetPendingDeleteRef.current = null;
+    setPresetPendingDelete(null);
   };
 
   const setLoadedPhoto = async (url: string) => {
@@ -345,17 +467,31 @@ const PhotosFilter = () => {
                         : "border-input hover:bg-accent"
                     }`}
                   >
-                    <div className="font-medium">{preset.name}</div>
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="font-medium">{preset.name}</div>
+                      <span className="shrink-0 rounded-full bg-secondary px-2 py-0.5 text-[10px] uppercase tracking-wide text-muted-foreground">
+                        Built-in
+                      </span>
+                    </div>
                     <div className="text-xs text-muted-foreground">{preset.description}</div>
                   </button>
                 ))}
               </CardContent>
             </Card>
 
+            <SavedFilterPresetsCard
+              presets={savedPresets}
+              selectedId={presetId}
+              onApply={applyPreset}
+              onDelete={requestDeleteSavedPreset}
+            />
+
             <Card>
               <CardHeader>
                 <CardTitle>Adjust</CardTitle>
-                <CardDescription>Fine-tune the selected preset.</CardDescription>
+                <CardDescription>
+                  Fine-tune the selected preset, then save the look if you want to reuse it.
+                </CardDescription>
               </CardHeader>
               <CardContent className="space-y-5">
                 <div className="space-y-2">
@@ -398,6 +534,21 @@ const PhotosFilter = () => {
                     onValueChange={([value]) => updateParam("vignette", value / 100)}
                   />
                 </div>
+                <Button variant="outline" className="w-full" onClick={openSaveDialog}>
+                  <BookmarkPlus className="h-4 w-4" />
+                  Save preset
+                </Button>
+                {selectedSavedPreset ? (
+                  <Button
+                    variant="outline"
+                    className="w-full"
+                    onClick={handleUpdateSavedPreset}
+                    disabled={!hasUnsavedAdjustments}
+                  >
+                    <Save className="h-4 w-4" />
+                    Update saved preset
+                  </Button>
+                ) : null}
                 <Button variant="outline" className="w-full" onClick={resetAdjustments}>
                   <RotateCcw className="h-4 w-4" />
                   Reset adjustments
@@ -415,6 +566,40 @@ const PhotosFilter = () => {
           </div>
         </div>
       </div>
+      <SaveFilterPresetDialog
+        open={saveDialogOpen}
+        name={saveName}
+        error={saveNameError}
+        onNameChange={(name) => {
+          setSaveName(name);
+          setSaveNameError(null);
+        }}
+        onOpenChange={setSaveDialogOpen}
+        onSubmit={handleSavePreset}
+      />
+      <AlertDialog
+        open={presetPendingDelete !== null}
+        onOpenChange={(open) => {
+          if (!open) {
+            setPresetPendingDelete(null);
+          }
+        }}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Delete saved preset?</AlertDialogTitle>
+            <AlertDialogDescription>
+              {presetPendingDelete
+                ? `“${presetPendingDelete.name}” will be removed from this device.`
+                : "This saved preset will be removed from this device."}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction onClick={handleDeleteSavedPreset}>Delete</AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
       <Footer />
     </div>
   );
