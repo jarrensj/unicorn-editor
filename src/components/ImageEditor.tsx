@@ -4,7 +4,7 @@ import { motion } from "framer-motion";
 import BackgroundSelector from "./image-editor/BackgroundSelector";
 import ImagePreview from "./image-editor/ImagePreview";
 import EditorHeading from "./image-editor/EditorHeading";
-import { processImageDownload } from "@/utils/imageProcessor"; // Keeping original import path for backward compatibility
+import { prepareImageDownload, processImageDownload } from "@/utils/imageProcessor"; // Keeping original import path for backward compatibility
 import CanvasSizeSelector, { type CanvasSize } from "./image-editor/CanvasSizeSelector";
 import { useLastSelectedBackground } from "@/hooks/useLastSelectedBackground";
 
@@ -76,6 +76,40 @@ const ImageEditor = ({ initialImageUrl }: ImageEditorProps) => {
     setFrameCornerRadius(radius);
   };
   
+  useEffect(() => {
+    if (!imageUrl || !imageElement) {
+      return;
+    }
+
+    const timer = window.setTimeout(() => {
+      void prepareImageDownload(
+        imageUrl,
+        imageElement,
+        selectedBackground,
+        backgroundImage,
+        imageScale,
+        true,
+        imageCornerRadius,
+        frameCornerRadius,
+        { width: canvasSize.width, height: canvasSize.height },
+        watermarkText
+      );
+    }, 200);
+
+    return () => window.clearTimeout(timer);
+  }, [
+    imageUrl,
+    imageElement,
+    selectedBackground,
+    backgroundImage,
+    imageScale,
+    imageCornerRadius,
+    frameCornerRadius,
+    canvasSize.width,
+    canvasSize.height,
+    watermarkText,
+  ]);
+
   const handleDownload = () => {
     // Pass target size and both corner radius values
     processImageDownload(

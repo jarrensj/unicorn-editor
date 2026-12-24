@@ -1,6 +1,5 @@
-
 // Main entry point for image processing utilities
-export { processImageDownload } from './download';
+export { processImageDownload, prepareImageDownload } from './download';
 export { 
   createCanvas,
   drawBackground, 
@@ -11,6 +10,7 @@ export {
   canvasToBlob,
   downloadImage,
   shareImage,
+  saveImage,
   openImageInNewTab,
   copyToClipboard,
   handleImageAction
