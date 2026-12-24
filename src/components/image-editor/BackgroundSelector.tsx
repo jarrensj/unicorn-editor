@@ -1,4 +1,5 @@
 import { useRef, useState, useEffect } from "react";
+import { toast } from "sonner";
 import { useSavedBackgrounds } from "@/hooks/useSavedBackgrounds";
 import { useScrollIndicator } from "@/hooks/useScrollIndicator";
 import { LastSelectedBackground } from "@/hooks/useLastSelectedBackground";
@@ -8,6 +9,12 @@ import ImageCornerRadius from "./ImageCornerRadius";
 import WatermarkInput from "./WatermarkInput";
 import { BackgroundOption } from "./background/StandardBackgroundOption";
 import { standardBackgroundOptions } from "./background/backgroundOptions";
+import {
+  IMAGE_FILE_ACCEPT,
+  getImagePrepareErrorMessage,
+  isHeicLikeFile,
+  prepareImageFile,
+} from "@/utils/image/prepareImageFile";
 
 type BackgroundSelectorProps = {
   onSelect: (background: string, backgroundId: string) => void;
@@ -65,31 +72,41 @@ const BackgroundSelector = ({
     onImageUpload(imageUrl, id);
   };
 
-  const handleImageUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleImageUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     if (e.target.files && e.target.files[0]) {
       const file = e.target.files[0];
-      const reader = new FileReader();
-      reader.onload = (e) => {
-        if (e.target && typeof e.target.result === 'string') {
-          const imageUrl = e.target.result;
-          
-          // Save to state
-          setCustomImage(imageUrl);
-          
-          // Add to saved backgrounds and get new ID
-          const newImageId = addBackground(imageUrl);
-          setSelectedId(newImageId);
-          
-          // Notify parent with the image ID
-          onImageUpload(imageUrl, newImageId);
-          
-          // Reset the file input
-          if (fileInputRef.current) {
-            fileInputRef.current.value = "";
-          }
+      const toastId = toast.loading(
+        isHeicLikeFile(file) ? "Converting HEIC photo..." : "Loading background image...",
+      );
+
+      try {
+        const prepared = await prepareImageFile(file);
+        const imageUrl = prepared.dataUrl;
+
+        // Save to state
+        setCustomImage(imageUrl);
+
+        // Add to saved backgrounds and get new ID
+        const newImageId = addBackground(imageUrl);
+        setSelectedId(newImageId);
+
+        // Notify parent with the image ID
+        onImageUpload(imageUrl, newImageId);
+        toast.success(
+          prepared.convertedFromHeic ? "HEIC photo converted and applied" : "Background image applied",
+          { id: toastId },
+        );
+      } catch (error) {
+        console.error("Error preparing background image:", error);
+        toast.error(getImagePrepareErrorMessage(error, "Could not load that background image."), {
+          id: toastId,
+        });
+      } finally {
+        // Reset the file input
+        if (fileInputRef.current) {
+          fileInputRef.current.value = "";
         }
-      };
-      reader.readAsDataURL(file);
+      }
     }
   };
 
@@ -128,8 +145,10 @@ const BackgroundSelector = ({
         type="file" 
         ref={fileInputRef}
         className="hidden" 
-        accept="image/*" 
-        onChange={handleImageUpload}
+        accept={IMAGE_FILE_ACCEPT}
+        onChange={(event) => {
+          void handleImageUpload(event);
+        }}
       />
 
       {/* Image controls */}

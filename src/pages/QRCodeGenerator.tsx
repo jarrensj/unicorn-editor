@@ -7,6 +7,13 @@ import { Input } from "@/components/ui/input"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Badge } from "@/components/ui/badge"
 import { Download, X } from "lucide-react"
+import { toast } from "sonner"
+import {
+  IMAGE_FILE_ACCEPT,
+  getImagePrepareErrorMessage,
+  isHeicLikeFile,
+  prepareImageFile,
+} from "@/utils/image/prepareImageFile"
 
 export default function QRCodeGenerator() {
   const [value, setValue] = useState("https://unicorneditor.com")
@@ -16,15 +23,29 @@ export default function QRCodeGenerator() {
   const [level, setLevel] = useState<"L" | "M" | "Q" | "H">("H")
   const [useTransparent, setUseTransparent] = useState(false)
   const [logo, setLogo] = useState<string | null>(null)
+  const [isPreparingLogo, setIsPreparingLogo] = useState(false)
 
-  const handleLogoUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleLogoUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0]
-    if (file) {
-      const reader = new FileReader()
-      reader.onload = (event) => {
-        setLogo(event.target?.result as string)
-      }
-      reader.readAsDataURL(file)
+    if (!file) return
+
+    setIsPreparingLogo(true)
+    const toastId = toast.loading(
+      isHeicLikeFile(file) ? "Converting HEIC logo..." : "Loading logo...",
+    )
+
+    try {
+      const prepared = await prepareImageFile(file)
+      setLogo(prepared.dataUrl)
+      toast.success(prepared.convertedFromHeic ? "HEIC logo converted" : "Logo uploaded", {
+        id: toastId,
+      })
+    } catch (error) {
+      console.error("Error preparing logo:", error)
+      toast.error(getImagePrepareErrorMessage(error, "Could not load that logo."), { id: toastId })
+    } finally {
+      setIsPreparingLogo(false)
+      e.target.value = ""
     }
   }
 
@@ -228,14 +249,25 @@ export default function QRCodeGenerator() {
               <div className="space-y-2">
                 <label className="text-sm font-medium text-foreground">Logo (Optional)</label>
                 <div className="flex gap-2">
-                  <input type="file" accept="image/*" onChange={handleLogoUpload} className="flex-1 text-sm" />
+                  <input
+                    type="file"
+                    accept={IMAGE_FILE_ACCEPT}
+                    onChange={(event) => {
+                      void handleLogoUpload(event)
+                    }}
+                    disabled={isPreparingLogo}
+                    className="flex-1 text-sm"
+                  />
                   {logo && (
                     <Button onClick={removeLogo} variant="outline" size="sm">
                       <X className="h-4 w-4" />
                     </Button>
                   )}
                 </div>
-                {logo && (
+                {isPreparingLogo && (
+                  <div className="text-xs text-muted-foreground">Preparing logo...</div>
+                )}
+                {logo && !isPreparingLogo && (
                   <div className="text-xs text-muted-foreground">Logo uploaded and will be placed in center</div>
                 )}
               </div>
