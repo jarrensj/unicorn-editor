@@ -130,6 +130,24 @@ export const PHOTO_FILTER_PRESETS: PhotoFilterPreset[] = [
       grain: 0.07,
     },
   },
+  {
+    id: "night-mood",
+    name: "Night Mood",
+    description: "Dimmed light, slightly warmer color, and soft dark corners",
+    params: {
+      ...baseMoody,
+      contrast: 1,
+      warmth: 0.19,
+      saturation: 1.08,
+      scrim: 0,
+      vignette: 0.25,
+      vignetteRgb: [0, 0, 0],
+      highlight: 0,
+      lift: 0,
+      vignetteStart: 0.45,
+      vignettePower: 1,
+    },
+  },
 ];
 
 export const DEFAULT_PHOTO_FILTER_PRESET = PHOTO_FILTER_PRESETS[0];
