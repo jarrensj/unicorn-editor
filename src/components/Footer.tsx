@@ -2,6 +2,8 @@
 import { ExternalLink } from "lucide-react";
 import { Link } from "react-router-dom";
 
+const DISCORD_URL = import.meta.env.NEXT_PUBLIC_DISCORD_URL?.trim();
+
 const Footer = () => {
   return (
     <footer className="py-12 px-4 border-t border-unicorn-purpleLight/20">
@@ -26,14 +28,16 @@ const Footer = () => {
             >
               Photos Filter
             </Link>
-            <a 
-              href="https://discord.gg/omakase" 
-              target="_blank" 
-              rel="noopener noreferrer" 
-              className="text-gray-600 hover:text-unicorn-purple transition-colors"
-            >
-              Discord
-            </a>
+            {DISCORD_URL && (
+              <a
+                href={DISCORD_URL}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="text-gray-600 hover:text-unicorn-purple transition-colors"
+              >
+                Discord
+              </a>
+            )}
             <a 
               href="https://github.com/jarrensj/unicorn-editor" 
               target="_blank" 
